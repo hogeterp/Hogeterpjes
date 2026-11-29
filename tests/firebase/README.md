@@ -87,3 +87,17 @@ merge semantics so that invitations preserve the roster. Adding family is separa
 from creating an invitation or Authentication account. UI actions check the admin
 email, never a self-editable display name; the emulator suite verifies that actual
 non-admin tokens cannot write the protected field even through direct calls.
+
+## Private gift overview linked to reservations (v1.3.57)
+
+The personal gift page projects the current user's existing wishPurchaseClaims
+into gift cards and joins public wish metadata by recipient + wish ID. No second
+copy is stored in privateGiftIdeas, appData, groceries, notifications or local
+storage. Existing protected reservations appear without migration or new writes.
+Reserved/bought changes remain one source of truth; release removes the derived
+card but leaves manual gift ideas intact. A deleted wish still has a releasable
+private card. Claims also subscribe to status even if no source wish remains.
+Queries/late callbacks are cleared or ignored after logout and account switches.
+The receiver, another relative and the app admin cannot query another buyer's
+private claims, verified by the emulator suite. Firebase rules are unchanged.
+Historical shared event claims are still outside this protected collection.

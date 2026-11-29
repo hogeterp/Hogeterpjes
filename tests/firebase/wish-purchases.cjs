@@ -43,6 +43,9 @@ module.exports=async function(env){
  await no('other member cannot read private claim',()=>getDoc(doc(db.second,claim)));
  await no('admin cannot read private claim',()=>getDoc(doc(db.admin,claim)));
  await ok('buyer reads their own claims',()=>getDocs(collection(db.buyer,'wishPurchaseClaims/buyer/items')));
+ await no('recipient cannot query private shopping gifts',()=>getDocs(collection(db.owner,'wishPurchaseClaims/buyer/items')));
+ await no('another member cannot query private shopping gifts',()=>getDocs(collection(db.second,'wishPurchaseClaims/buyer/items')));
+ await no('admin cannot query another private shopping list',()=>getDocs(collection(db.admin,'wishPurchaseClaims/buyer/items')));
  await assert.rejects(change('second','wish','bought'),/al door iemand anders/);count++;
  await ok('reserved becomes bought',()=>change('buyer','wish','bought'));
  assert.deepEqual((await getDoc(doc(db.second,status))).data(),{status:'bought'});

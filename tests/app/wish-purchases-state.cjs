@@ -39,3 +39,33 @@ assert.equal(visible('Christa','Maaike',undefined),false,'no loading flash');
 assert.equal(visible('Christa','Maaike',{ready:false,status:null}),false,'no flash while listeners load');
 assert.equal(visible('Christa','Maaike',{ready:true,error:true,status:null}),false,'fail closed on listener errors');
 console.log('PASS owner/buyer/other visibility for reserved, bought, released, loading and error states');
+
+// Personal gift cards derive only from the signed-in user's private claims.
+const {giftIdeas}=require('../../wish-purchases.js');
+const sourceWishes=[{id:'same',person:'Christa',title:'Boek',price:'12.50',link:'https://example.test/book',note:'Hardcover'}, {id:'same',person:'Maaike',title:'Koffie'}];
+const privateClaims=[{person:'Christa',wishId:'same',status:'reserved'},{person:'Maaike',wishId:'same',status:'bought'},{person:'Christa',wishId:'same',status:'reserved'},{person:'Tessa',wishId:'own',status:'reserved'}];
+const cards=giftIdeas(privateClaims,sourceWishes,'Tessa');
+assert.equal(cards.length,2,'deduplicate by recipient + wish, exclude own recipient');
+assert.equal(cards[0].title,'Boek');assert.equal(cards[0].price,'12.50');
+assert.equal(cards[1].title,'Koffie');assert.equal(cards[1].status,'bought');
+assert.equal(cards[0].fromWish,true);
+assert.equal(giftIdeas([{person:'Christa',wishId:'removed',status:'reserved'}],[],'Tessa')[0].missingWish,true);
+assert.equal(giftIdeas([],sourceWishes,'Tessa').length,0,'released claim disappears without deleting any manual idea');
+// No explicit watch is needed for a claim whose original wish no longer exists.
+const extraStart=subscriptions.length;
+const otherController=create(db,{uid:'buyer-two',person:'Tessa'},()=>{});
+const privateListener=subscriptions[extraStart];
+assert.equal(otherController.claims().length,0);
+privateListener.next(snapshot([['Christa|same',{person:'Christa',wishId:'same',status:'reserved'}]]));
+assert.equal(subscriptions[extraStart+1].person,'Christa','private claim automatically subscribes to recipient status');
+assert.equal(otherController.giftIdeas(sourceWishes)[0].title,'Boek','existing claims show without writing or reserving again');
+const copy=otherController.claims();copy[0].status='bought';
+assert.equal(otherController.claims()[0].status,'reserved','callers cannot mutate internal claims');
+privateListener.next(snapshot([['Christa|same',{person:'Christa',wishId:'same',status:'bought'}]]));
+assert.equal(otherController.giftIdeas(sourceWishes)[0].status,'bought');
+privateListener.next(snapshot([]));assert.equal(otherController.giftIdeas(sourceWishes).length,0);
+privateListener.next(snapshot([['Christa|same',{person:'Christa',wishId:'same',status:'reserved'}]]));
+privateListener.error(new Error('permission-denied'));assert.equal(otherController.giftIdeas(sourceWishes).length,0,'no stale cards on private-query failure');
+otherController.stop();privateListener.next(snapshot([['Christa|same',{person:'Christa',wishId:'same',status:'bought'}]]));
+assert.equal(otherController.giftIdeas(sourceWishes).length,0,'logout cannot retain or restore private gift cards');
+console.log('PASS private linked gifts, existing reservations, bought/release synchronization, missing wishes, duplicate IDs, copy isolation, errors and logout');

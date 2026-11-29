@@ -1026,7 +1026,7 @@ function syncWishPurchases(){
   if(wishPurchasesUid!==identity){
     stopWishPurchases();
     wishPurchasesUid=identity;
-    wishPurchases=WishPurchases.create(db,{uid:currentUser.uid,person:purchasePersonName()},()=>{renderWishes();renderGiftEvents();});
+    wishPurchases=WishPurchases.create(db,{uid:currentUser.uid,person:purchasePersonName()},()=>{renderWishes();renderGiftEvents();renderPrivateGiftIdeasPage();});
   }
   wishPurchases.watch([...new Set(data.wishes.map(w=>w.person))]);
 }
@@ -1034,38 +1034,41 @@ function wishVisibleToCurrentUser(wish){
   if(!currentUser || !window.WishPurchases)return false;
   return WishPurchases.visible(wish.person,purchasePersonName(),wishPurchases?.state(wish.person,wish.id));
 }
-function wishPurchaseControls(wish){
+function wishPurchaseControls(wish,{showStatus=true}={}){
   if(!currentUser || wish.person===purchasePersonName())return "";
   const state=wishPurchases?.state(wish.person,wish.id);
   if(!wishVisibleToCurrentUser(wish))return "";
   if(!state?.ready)return `<p class="muted wish-purchase-message">${state?.error?'Aankoopstatus niet beschikbaar. Probeer opnieuw na vernieuwen.':'Aankoopstatus laden…'}</p>`;
   const busy=pendingWishPurchases.has(WishPurchases.key(wish.person,wish.id));
-  const button=(label,status,kind="secondary-btn")=>`<button type="button" class="${kind}" data-wish-purchase="${status}" data-wish-id="${escapeHtml(wish.id)}" ${busy?'disabled':''}>${label}</button>`;
+  const button=(label,status,kind="secondary-btn")=>`<button type="button" class="${kind}" data-wish-purchase="${status}" data-wish-id="${escapeHtml(wish.id)}" data-wish-person="${escapeHtml(wish.person)}" ${busy?'disabled':''}>${label}</button>`;
   let actions="";
   if(!state.status)actions=button('Reserveren','reserved')+button('Gekocht','bought');
   else if(state.mine)actions=(state.status==='reserved'?button('Ik heb het gekocht','bought'):button('Terug naar gereserveerd','reserved'))+button('Vrijgeven','release','text-btn');
   const label=state.status==='bought'?'✅ Gekocht':state.status==='reserved'?'🛒 Gereserveerd':'';
-  return `<div class="wish-purchase"><p class="gift-claim-status" role="status">${label}${state.mine?' · door jou':''}</p>${actions?`<div class="gift-actions">${actions}</div>`:''}</div>`;
+  return `<div class="wish-purchase">${showStatus?`<p class="gift-claim-status" role="status">${label}${state.mine?' · door jou':''}</p>`:''}${actions?`<div class="gift-actions">${actions}</div>`:''}</div>`;
 }
-async function changeWishPurchase(wishId,status){
-  const wish=data.wishes.find(w=>w.id===wishId);
+async function changeWishPurchase(wishId,status,person=""){
+  const wish=data.wishes.find(w=>w.id===wishId&&(!person||w.person===person)) ||
+    wishPurchases?.claims?.().find(claim=>claim.wishId===wishId&&claim.person===person);
   if(!wish || wish.person===purchasePersonName() || !wishPurchases)return;
-  const key=WishPurchases.key(wish.person,wish.id);
+  wishId=wish.id||wish.wishId;
+  const key=WishPurchases.key(wish.person,wishId);
   if(pendingWishPurchases.has(key))return;
   if(status==='release'&&!confirm('Deze wens vrijgeven? Andere familieleden kunnen hem daarna reserveren of kopen.'))return;
   const controller=wishPurchases;
-  pendingWishPurchases.add(key);renderWishes();renderGiftEvents();
+  pendingWishPurchases.add(key);renderWishes();renderGiftEvents();renderPrivateGiftIdeasPage();
   try{
-    await controller.change(wish.person,wish.id,status==='release'?null:status);
+    await controller.change(wish.person,wishId,status==='release'?null:status);
+    if(wishPurchases===controller)showSaveWarning(status==='release'?'Wens vrijgegeven en uit jouw privé-cadeautjes verwijderd.':'Bijgewerkt bij jouw privé-cadeautjes voor anderen.');
   }catch(error){
     showSaveWarning(error.code==='permission-denied'?'De aankoopstatus is niet beschikbaar of deze wens is al bezet. Vernieuw de pagina en probeer opnieuw.':error.message||'De aankoopstatus kon niet worden opgeslagen.');
   }finally{
-    pendingWishPurchases.delete(key);renderWishes();renderGiftEvents();
+    pendingWishPurchases.delete(key);renderWishes();renderGiftEvents();renderPrivateGiftIdeasPage();
   }
 }
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-wish-purchase]');
-  if(button&&!button.disabled)void changeWishPurchase(button.dataset.wishId,button.dataset.wishPurchase);
+  if(button&&!button.disabled)void changeWishPurchase(button.dataset.wishId,button.dataset.wishPurchase,button.dataset.wishPerson||"");
 });
 
 function renderWishes(){
@@ -1088,12 +1091,17 @@ function subscribePrivateGiftIdeas(){
   if(privateGiftIdeasUnsubscribe){ privateGiftIdeasUnsubscribe(); privateGiftIdeasUnsubscribe=null; }
   privateGiftIdeas=[];
   const collection=privateGiftIdeasCollection();
+  renderPrivateGiftIdeasPage();
   if(!collection) return;
-  privateGiftIdeasUnsubscribe=collection.orderBy("createdAt","desc").onSnapshot(snap=>{
+  const uid=currentUser.uid;
+  let active=true;
+  const unsubscribe=collection.orderBy("createdAt","desc").onSnapshot(snap=>{
+    if(!active||currentUser?.uid!==uid)return;
     privateGiftIdeas=snap.docs.map(doc=>({id:doc.id,...doc.data()}));
     renderGiftEvents();
     renderPrivateGiftIdeasPage();
-  },err=>{ console.error("Cadeautjes voor anderen laden mislukt",err); });
+  },err=>{if(active&&currentUser?.uid===uid)console.error("Cadeautjes voor anderen laden mislukt",err);});
+  privateGiftIdeasUnsubscribe=()=>{active=false;unsubscribe();};
 }
 
 function privateIdeaRecipients(idea){
@@ -1105,17 +1113,22 @@ function privateIdeaStatusLabel(status){
 }
 function renderPrivateGiftIdeasPage(){
   if(!window.privateGiftIdeaList) return;
+  if(!currentUser){privateGiftIdeaList.innerHTML='<div class="card muted">Log in om je privé-cadeautjes te bekijken.</div>';return;}
   const q=(privateGiftIdeaSearch?.value||"").trim().toLowerCase();
-  const filtered=(privateGiftIdeas||[]).filter(i=>[i.title,i.note,i.link,...privateIdeaRecipients(i)].join(" ").toLowerCase().includes(q));
-  const groups=data.family.map(p=>({person:p.name,ideas:filtered.filter(i=>privateIdeaRecipients(i).includes(p.name))})).filter(g=>g.ideas.length);
+  const automatic=wishPurchases?.giftIdeas?.(data.wishes)||[];
+  const filtered=[...(privateGiftIdeas||[]),...automatic].filter(i=>[i.title,i.note,i.link,...privateIdeaRecipients(i)].join(" ").toLowerCase().includes(q));
+  const people=[...new Set([...data.family.map(p=>p.name),...filtered.flatMap(privateIdeaRecipients)])];
+  const groups=people.map(person=>({person,ideas:filtered.filter(i=>privateIdeaRecipients(i).includes(person))})).filter(g=>g.ideas.length);
   privateGiftIdeaList.innerHTML=groups.length?groups.map(g=>`<section class="card private-person-group">
-    <button class="private-person-summary" type="button" onclick="this.nextElementSibling.classList.toggle('hidden')"><strong>🎁 Cadeaus ${escapeHtml(g.person)}</strong><span>${g.ideas.length} idee${g.ideas.length===1?'':'ën'} ▾</span></button>
-    <div class="private-person-ideas">${g.ideas.sort((a,b)=>Number(b.favorite)-Number(a.favorite)).map(i=>`<article class="private-idea-card">
+    <button class="private-person-summary" type="button" onclick="this.nextElementSibling.classList.toggle('hidden')"><strong>🎁 Cadeaus ${escapeHtml(g.person)}</strong><span>${g.ideas.length} cadeau${g.ideas.length===1?'':'s'} ▾</span></button>
+    <div class="private-person-ideas">${g.ideas.sort((a,b)=>Number(b.favorite)-Number(a.favorite)).map(i=>`<article class="private-idea-card" ${i.fromWish?'data-reserved-wish="true"':''}>
       <div class="private-idea-head"><div><h3>${i.favorite?'⭐ ':''}${escapeHtml(i.title)}</h3><div class="private-idea-people">${privateIdeaRecipients(i).map(x=>`<span class="chip">${escapeHtml(x)}</span>`).join('')}</div></div><span class="private-idea-status">${privateIdeaStatusLabel(i.status)}</span></div>
+      ${i.fromWish?'<div class="meta">Van de wensenlijst · automatisch gekoppeld</div>':''}
+      ${i.missingWish?'<p class="muted">De oorspronkelijke wens is verwijderd. Je kunt de reservering nog vrijgeven.</p>':''}
       ${i.price?`<div class="meta">€ ${Number(i.price).toLocaleString('nl-NL',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>`:''}
-      ${i.photo?`<img class="private-idea-photo" src="${i.photo}" alt="${escapeHtml(i.title)}">`:''}
+      ${i.photo?`<img class="private-idea-photo" src="${escapeHtml(i.photo)}" alt="${escapeHtml(i.title)}">`:''}
       ${i.note?`<p>${escapeHtml(i.note)}</p>`:''}${i.link?`<a href="${escapeHtml(i.link)}" target="_blank" rel="noopener">Bekijk winkel</a>`:''}
-      <div class="private-idea-actions"><button class="secondary-btn" type="button" onclick="openGiftIdeaDialog('', '${i.id}')">Bewerken</button><button class="secondary-btn" type="button" onclick="deletePrivateGiftIdea('${i.id}')">Verwijderen</button></div>
+      ${i.fromWish?wishPurchaseControls(i,{showStatus:false}):`<div class="private-idea-actions"><button class="secondary-btn" type="button" onclick="openGiftIdeaDialog('', '${i.id}')">Bewerken</button><button class="secondary-btn" type="button" onclick="deletePrivateGiftIdea('${i.id}')">Verwijderen</button></div>`}
     </article>`).join('')}</div>
   </section>`).join(''):`<div class="card muted private-idea-empty">${q?'Geen cadeautjes gevonden.':'Je hebt nog geen cadeautjes voor anderen.'}</div>`;
 }
@@ -3012,6 +3025,7 @@ logoutBtn.onclick=async()=>{
   privateTodos=[];
   cloudReady=false;
   currentUser=null;
+  renderPrivateGiftIdeasPage();
   loginScreen.classList.remove("hidden");
   setSyncStatus("Nog niet ingelogd");
   renderProfile();
@@ -3032,8 +3046,9 @@ async function verifyInvitedUser(user){
 }
 function showLoggedIn(user){
   const firstOpen=!currentUser || currentUser.uid!==user.uid;
-  if(currentUser?.uid!==user.uid){stopWishPurchases();stopManagedFamily();}
+  if(currentUser?.uid!==user.uid){stopWishPurchases();stopManagedFamily();privateGiftIdeas=[];}
   currentUser=user;
+  renderPrivateGiftIdeasPage();
   loginScreen.classList.add("hidden");
   loginMessage.textContent="";
   fillSelects();
@@ -3637,7 +3652,7 @@ function initFirebase(){
     storage=firebase.storage();
     auth.onAuthStateChanged(async user=>{
       if(signupVerificationInProgress) return;
-      if(!user){ stopManagedFamily(); stopWishPurchases(); currentUser=null; renderWishes(); renderGiftEvents(); loginScreen.classList.remove("hidden"); return; }
+      if(!user){ stopManagedFamily(); stopWishPurchases(); privateGiftIdeas=[]; currentUser=null; renderPrivateGiftIdeasPage(); renderWishes(); renderGiftEvents(); loginScreen.classList.remove("hidden"); return; }
       loginScreen.classList.remove("hidden"); loginMessage.textContent="Toegang controleren…";
       const allowed=await verifyInvitedUser(user);
       if(!allowed){
@@ -3685,7 +3700,7 @@ if(!firebaseActive){
 if("serviceWorker" in navigator){
   window.addEventListener("load", async ()=>{
     try{
-      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.56");
+      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.57");
       await registration.update();
       let refreshing=false;
       navigator.serviceWorker.addEventListener("controllerchange",()=>{

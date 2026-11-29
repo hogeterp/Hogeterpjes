@@ -1,3 +1,9 @@
+## v1.3.57 – Reserveringen automatisch bij je privé-cadeautjes
+- Eigen gereserveerde en gekochte wensen verschijnen bij Cadeautjes voor anderen.
+- Statuswijzigingen blijven gekoppeld; na vrijgeven verdwijnt de gekoppelde kaart.
+- Bestaande reserveringen komen automatisch mee, zonder dubbele kopieën.
+- Gedeelde boodschappenlijsten en Firebase-regels blijven ongewijzigd.
+
 ## v1.3.56 – Familielid toevoegen, alleen voor Rinze
 - Nieuwe toevoegknop bij Familie en Accountbeheer voor het beheerdersaccount.
 - Naam en geboortedatum invullen; e-mailadres optioneel. Daarna uitnodigen.
