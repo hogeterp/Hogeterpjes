@@ -1,3 +1,9 @@
+## v1.3.58 – Boodschappenfoto’s en herhalende afspraken
+- Foto maken/kiezen, tonen, vergroten, vervangen en verwijderen bij boodschappen.
+- Herhalen per dag/week/twee weken/maand/jaar t/m een einddatum, maximaal 500 keer.
+- Eén agenda-reeks opgeslagen; één keer of de hele reeks wijzigen/verwijderen.
+- Bestaande zichtbaarheid en privé-opslag blijven behouden. Geen nieuwe Firebase-regels.
+
 ## v1.3.57 – Reserveringen automatisch bij je privé-cadeautjes
 - Eigen gereserveerde en gekochte wensen verschijnen bij Cadeautjes voor anderen.
 - Statuswijzigingen blijven gekoppeld; na vrijgeven verdwijnt de gekoppelde kaart.

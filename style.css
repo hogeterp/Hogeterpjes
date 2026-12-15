@@ -344,3 +344,5 @@ button:disabled{opacity:.58;cursor:wait}
 .weekmenu-today-btn{width:100%;margin:0 0 12px}
 
 .wish-purchase{margin-top:12px}.wish-purchase .gift-claim-status:empty{display:none}.wish-purchase .gift-actions{margin-top:8px}.wish-purchase button:disabled{opacity:.6;cursor:wait}
+
+.grocery-photo-button{padding:0;border:0;background:transparent;flex-shrink:0}.grocery-photo-button img{width:58px;height:58px;object-fit:cover;border-radius:8px}.grocery-photo-full{display:block;width:100%;max-height:75vh;object-fit:contain}

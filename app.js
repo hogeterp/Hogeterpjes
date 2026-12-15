@@ -139,7 +139,7 @@ async function uploadSharedImage(value,kind,id){
 
 async function migrateInlineSharedPhotos(){
   if(sharedPhotoMigrationRunning || !storage || !currentUser || !cloudReady) return;
-  const groups=[["wishes","wishes"],["recipes","recipes"],["products","products"]];
+  const groups=[["wishes","wishes"],["recipes","recipes"],["products","products"],["groceries","groceries"]];
   const pending=[];
   for(const [field,kind] of groups){
     for(const item of (Array.isArray(data[field])?data[field]:[])){
@@ -715,6 +715,7 @@ function savePrivateEvents(events){
     localStorage.setItem(PRIVATE_AGENDA_KEY,JSON.stringify(all));
   }catch(e){
     console.warn("Privé-agenda opslaan mislukt",e);
+    throw new Error("De privé-agenda kon niet op dit apparaat worden opgeslagen. Maak opslagruimte vrij en probeer opnieuw.");
   }
 }
 
@@ -736,7 +737,8 @@ function formatAgendaDate(event){
     weekday:"short",day:"numeric",month:"short",year:"numeric"
   }).format(date);
   const times=[event.startTime,event.endTime].filter(Boolean).join(" – ");
-  return times ? `${dateText} · ${times}` : dateText;
+  const result=times ? `${dateText} · ${times}` : dateText;
+  return event.repeat?`${result} · 🔁 ${AgendaRepeat.labels[event.repeat.frequency]||'Herhaling'}`:result;
 }
 
 function agendaScopeLabel(event){
@@ -747,11 +749,62 @@ function agendaScopeLabel(event){
   return `🏡 ${household?.name || "Huishouden"}`;
 }
 
-function getVisibleAgendaEvents(){
+function getVisibleAgendaSources(){
   const privateEvents=loadPrivateEvents().map(e=>({...e,visibility:"private"}));
   const sharedEvents=(data.events || []).filter(canSeeSharedEvent);
   return [...privateEvents,...sharedEvents];
 }
+function getVisibleAgendaEvents(){
+  return AgendaRepeat.expand(getVisibleAgendaSources());
+}
+function agendaSource(event){
+  return getVisibleAgendaSources().find(source=>source.id===(event.seriesId||event.id)&&source.visibility===event.visibility);
+}
+async function saveAgendaException(source,date,patch){
+  if(source.visibility==='private'){
+    const events=loadPrivateEvents();const latest=events.find(e=>e.id===source.id);
+    if(!latest)throw new Error('Deze afspraak bestaat niet meer.');
+    const updated=AgendaRepeat.exception(latest,date,patch);
+    savePrivateEvents(events.map(e=>e.id===source.id?updated:e));
+  }else{
+    if(!db||!currentUser)throw new Error('Log opnieuw in om de afspraak te wijzigen.');
+    const ref=db.collection(SHARED_AGENDA_COLLECTION).doc(source.id);
+    const updated=await db.runTransaction(async transaction=>{
+      const snap=await transaction.get(ref);if(!snap.exists)throw new Error('Deze reeks bestaat niet meer.');
+      const latest={...snap.data(),id:source.id};
+      const value=AgendaRepeat.exception(latest,date,patch);
+      transaction.set(ref,{...value,updatedAt:new Date().toISOString(),serverUpdatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+      return value;
+    });
+    data.events=data.events.map(e=>e.id===source.id?updated:e);
+  }
+  renderAgenda();renderHome();
+}
+function chooseAgendaSeriesAction(event,verb){
+  if(!event.seriesId)return Promise.resolve('single');
+  agendaSeriesTitle.textContent=verb;
+  agendaSeriesChoice.returnValue='';
+  return new Promise(resolve=>{
+    agendaSeriesChoice.addEventListener('close',()=>resolve(agendaSeriesChoice.returnValue||null),{once:true});
+    agendaSeriesChoice.showModal();
+  });
+}
+function updateAgendaRepeatFields(){
+  const single=!!agendaOccurrenceDate.value;
+  agendaRepeatFrequency.disabled=single;agendaRepeatUntil.disabled=single;
+  const frequency=single?'':agendaRepeatFrequency.value;
+  agendaRepeatUntilLabel.classList.toggle('hidden',!frequency);
+  agendaRepeatUntil.required=!!frequency;
+  if(frequency&&!agendaRepeatUntil.value&&agendaForm.elements.date.value)agendaRepeatUntil.value=AgendaRepeat.defaultUntil(agendaForm.elements.date.value);
+  agendaRepeatUntil.min=agendaForm.elements.date.value;
+  if(!frequency){agendaRepeatSummary.textContent='';return;}
+  try{const dates=AgendaRepeat.dates({date:agendaForm.elements.date.value,repeat:{frequency,until:agendaRepeatUntil.value}});agendaRepeatSummary.textContent=`${dates.length} afspraken (inclusief de eerste), tot en met ${fmtDate(agendaRepeatUntil.value)}.`;}
+  catch(error){agendaRepeatSummary.textContent=error.message;}
+}
+agendaRepeatFrequency.onchange=updateAgendaRepeatFields;
+agendaRepeatUntil.onchange=updateAgendaRepeatFields;
+agendaForm.elements.date.addEventListener('change',updateAgendaRepeatFields);
+
 
 function agendaEventHasPassed(event){
   const now=new Date();
@@ -911,6 +964,43 @@ function productLabel(p){
 function productStores(p){
   return [p.store,...String(p.otherStores||"").split(",").map(x=>x.trim())].filter(Boolean);
 }
+function groceryPhoto(item){
+  return Object.hasOwn(item,"photo")?item.photo:((data.products||[]).find(product=>product.id===item.productId)?.photo||"");
+}
+function groceryPhotoFields(photo=""){
+  return `<div data-grocery-photo><span class="field-label">Foto (optioneel)</span><div class="photo-action-row"><label class="secondary-btn photo-action">📷 Foto maken<input type="file" accept="image/*" capture="environment" data-grocery-image></label><label class="secondary-btn photo-action">🖼️ Kies uit galerij<input type="file" accept="image/*" data-grocery-image></label></div><input type="hidden" name="photo" value="${escapeHtml(photo)}"><div class="agenda-photo-preview ${photo?'':'hidden'}"><img src="${escapeHtml(photo)}" alt="Voorbeeld boodschappenfoto"><button type="button" class="text-btn" data-grocery-remove>Foto verwijderen</button></div><p class="login-message" data-grocery-photo-error></p></div>`;
+}
+function setGroceryPhoto(block,value){
+  block.querySelector('[name="photo"]').value=value;
+  const preview=block.querySelector('.agenda-photo-preview');preview.classList.toggle('hidden',!value);
+  if(value)preview.querySelector('img').src=value;else preview.querySelector('img').removeAttribute('src');
+}
+simpleFields.addEventListener('change',event=>{
+  const block=simpleFields.querySelector('[data-grocery-photo]');if(!block)return;
+  if(event.target.name==='productId'&&!block.dataset.manual){setGroceryPhoto(block,(data.products||[]).find(p=>p.id===event.target.value)?.photo||'');return;}
+  if(!event.target.matches('[data-grocery-image]'))return;
+  const file=event.target.files?.[0];if(!file)return;
+  const error=block.querySelector('[data-grocery-photo-error]');error.textContent='';
+  if(!file.type.startsWith('image/')||file.size>12*1024*1024){error.textContent='Kies een afbeelding van maximaal 12 MB.';return;}
+  const generation=String(Number(block.dataset.generation||0)+1);block.dataset.generation=generation;block.dataset.processing='true';
+  const reader=new FileReader();reader.onload=()=>{
+    const image=new Image();image.onload=()=>{
+      if(!block.isConnected||block.dataset.generation!==generation)return;
+      const scale=Math.min(1,1000/Math.max(image.width,image.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+      block.dataset.processing='';block.dataset.manual='true';setGroceryPhoto(block,canvas.toDataURL('image/jpeg',0.78));
+    };image.onerror=()=>{if(block.isConnected&&block.dataset.generation===generation){block.dataset.processing='';error.textContent='Deze foto kon niet worden geopend.';}};image.src=reader.result;
+  };reader.onerror=()=>{if(block.dataset.generation===generation){block.dataset.processing='';error.textContent='Foto lezen mislukt. Kies de foto opnieuw.';}};reader.readAsDataURL(file);
+});
+simpleFields.addEventListener('click',event=>{
+  if(!event.target.closest('[data-grocery-remove]'))return;
+  const block=event.target.closest('[data-grocery-photo]');block.dataset.processing='';block.dataset.manual='true';block.dataset.generation=String(Number(block.dataset.generation||0)+1);setGroceryPhoto(block,'');
+});
+document.addEventListener('click',event=>{
+  const button=event.target.closest('[data-grocery-view]');if(!button)return;
+  const item=data.groceries.find(g=>g.id===button.dataset.groceryView);if(!item)return;
+  groceryPhotoFull.src=groceryPhoto(item);groceryPhotoFull.alt=item.text;groceryPhotoDialog.showModal();
+});
+
 function renderGroceries(){
   const rows=data.groceries.filter(g=>g.householdId===currentHousehold && !g.done);
   const grouped={};
@@ -924,6 +1014,7 @@ function renderGroceries(){
     ${grouped[store].sort((a,b)=>Number(a.done)-Number(b.done)).map(g=>`<div class="check-row ${g.done?"done":""}">
       <input type="checkbox" ${g.done?"checked":""} onchange="toggleGrocery('${g.id}')">
       <span><strong>${escapeHtml(g.text)}</strong>${g.addedBy||g.source||g.note?`<small class="grocery-meta">${[g.source,g.note,g.addedBy?`door ${g.addedBy}`:""].filter(Boolean).map(escapeHtml).join(" · ")}</small>`:""}</span>
+      ${groceryPhoto(g)?`<button type="button" class="grocery-photo-button" data-grocery-view="${escapeHtml(g.id)}" aria-label="Foto van ${escapeHtml(g.text)} vergroten"><img src="${escapeHtml(groceryPhoto(g))}" alt="${escapeHtml(g.text)}" loading="lazy"></button>`:''}
       <div class="row-actions"><button onclick="editGrocery('${g.id}')" aria-label="Bewerken">✏️</button><button onclick="deleteGrocery('${g.id}')" aria-label="Verwijderen">🗑️</button></div>
     </div>`).join("")}
   </section>`).join(""):`<div class="muted" style="padding:18px 2px">Nog niets op deze boodschappenlijst.</div>`;
@@ -1993,7 +2084,7 @@ function continueAddToCalendar(preference){
   const event=agendaEventById(calendarEventId,calendarEventVisibility); if(!event)return;
   if(preference==="google"){ openGoogleCalendar(event); return; }
   calendarReminderMode=preference;
-  calendarEventTitle.textContent=event.title||"Afspraak";
+  calendarEventTitle.textContent=(event.title||"Afspraak")+(event.seriesId?" (alleen deze datum)":"");
   calendarReminder1.value="30"; calendarReminder2.value="-1";
   calendarReminderConfirmBtn.textContent=preference==="apple"?"Toevoegen aan Apple Agenda":"ICS-bestand maken";
   calendarReminderDialog.showModal();
@@ -2061,13 +2152,24 @@ window.openAgendaDetails=(id,visibility)=>{
   agendaDetailNote.classList.toggle("hidden",!event.note);
   agendaDetailDialog.showModal();
 };
-window.editAgendaFromDetails=()=>{
-  const event=agendaEventById(agendaDetailId,agendaDetailVisibility); if(!event)return;
+window.editAgendaFromDetails=async()=>{
+  const occurrence=agendaEventById(agendaDetailId,agendaDetailVisibility);if(!occurrence)return;
   agendaDetailDialog.close();
+  const scope=await chooseAgendaSeriesAction(occurrence,'Wat wil je wijzigen?');if(!scope)return;
+  const source=agendaSource(occurrence);if(!source)return;
+  const single=scope==='occurrence';
+  const event=single?occurrence:source;
   agendaForm.reset();
-  agendaEditId.value=event.id;
+  agendaOccurrenceDate.value=single?occurrence.occurrenceDate:'';
+  agendaRepeatFields.classList.toggle('hidden',single);
+  agendaVisibility.disabled=single;
+  agendaHousehold.disabled=single;
+  agendaSelectedPeopleField.disabled=single;
+  agendaRepeatFrequency.value=source.repeat?.frequency||'';
+  agendaRepeatUntil.value=source.repeat?.until||'';
+  agendaEditId.value=source.id;
   agendaEditVisibility.value=event.visibility;
-  agendaDialogTitle.textContent="Afspraak wijzigen";
+  agendaDialogTitle.textContent=single?"Alleen deze afspraak wijzigen":(source.repeat?"Hele reeks wijzigen":"Afspraak wijzigen");
   agendaForm.elements.title.value=event.title||"";
   agendaForm.elements.date.value=event.date||"";
   agendaForm.elements.startTime.value=event.startTime||"";
@@ -2082,16 +2184,19 @@ window.editAgendaFromDetails=()=>{
   agendaForm.elements.location.value=event.location||"";
   setAgendaPhoto(event.photo||"");
   agendaForm.elements.note.value=event.note||"";
+  updateAgendaRepeatFields();
   agendaDialog.showModal();
 };
 
 addAgendaBtn.onclick=()=>{
   agendaForm.reset();
+  agendaOccurrenceDate.value='';agendaVisibility.disabled=false;agendaHousehold.disabled=false;agendaSelectedPeopleField.disabled=false;agendaRepeatFields.classList.remove('hidden');
   agendaEditId.value="";
   agendaEditVisibility.value="";
   agendaDialogTitle.textContent="Afspraak toevoegen";
   resetAgendaPhoto();
-  agendaForm.elements.date.value=new Date().toISOString().slice(0,10);
+  agendaForm.elements.date.value=isoDate(new Date());
+  updateAgendaRepeatFields();
   fillAgendaHouseholds();
   agendaDialog.showModal();
 };
@@ -2118,8 +2223,12 @@ agendaForm.onsubmit=async e=>{
   const originalSubmitText=submitBtn?.textContent || "Opslaan";
   if(submitBtn){ submitBtn.disabled=true; submitBtn.textContent="Bezig met opslaan…"; }
   const f=new FormData(agendaForm);
-  const visibility=f.get("visibility");
-  const visibleTo=visibility==="selected" ? f.getAll("visibleTo").map(String) : [];
+  const occurrenceDate=agendaOccurrenceDate.value;
+  const editId=agendaEditId.value;
+  const originalVisibility=agendaEditVisibility.value;
+  const original=editId?getVisibleAgendaSources().find(source=>source.id===editId&&source.visibility===originalVisibility):null;
+  const visibility=occurrenceDate?original?.visibility:f.get("visibility");
+  const visibleTo=occurrenceDate?(original?.visibleTo||[]):(visibility==="selected" ? f.getAll("visibleTo").map(String) : []);
   if(visibility==="selected" && !visibleTo.length){
     agendaSaveInProgress=false;
     if(submitBtn){ submitBtn.disabled=false; submitBtn.textContent=originalSubmitText; }
@@ -2127,9 +2236,6 @@ agendaForm.onsubmit=async e=>{
     return;
   }
 
-  const editId=agendaEditId.value;
-  const originalVisibility=agendaEditVisibility.value;
-  const original=editId ? agendaEventById(editId,originalVisibility) : null;
   const event={
     id:editId || crypto.randomUUID(),
     title:String(f.get("title")||"").trim(),
@@ -2137,8 +2243,10 @@ agendaForm.onsubmit=async e=>{
     startTime:f.get("startTime"),
     endTime:f.get("endTime"),
     visibility,
-    householdId:visibility==="household" ? f.get("householdId") : "",
+    householdId:occurrenceDate?(original?.householdId||''):(visibility==="household" ? f.get("householdId") : ""),
     visibleTo,
+    repeat:!occurrenceDate&&agendaRepeatFrequency.value?{frequency:agendaRepeatFrequency.value,until:agendaRepeatUntil.value}:null,
+    exceptions:original?.exceptions||{},
     location:String(f.get("location")||"").trim(),
     photo:agendaPhotoData.value||"",
     note:String(f.get("note")||"").trim(),
@@ -2150,14 +2258,20 @@ agendaForm.onsubmit=async e=>{
   };
 
   try{
+    if(editId&&!original)throw new Error('Deze afspraak bestaat niet meer. Vernieuw de agenda.');
+    AgendaRepeat.dates(event);
+    if(occurrenceDate){
+      await saveAgendaException(original,occurrenceDate,event);
+      agendaDialog.close();resetAgendaPhoto();showSaveWarning('✓ Alleen deze afspraak aangepast');return;
+    }
     if(visibility==="private"){
+      const privateEvents=loadPrivateEvents().filter(x=>x.id!==editId); privateEvents.push(event); savePrivateEvents(privateEvents);
       if(editId && originalVisibility!=="private" && original) await deleteSharedAgendaRecord(original);
-      const privateEvents=loadPrivateEvents().filter(x=>x.id!==editId); privateEvents.push(event); savePrivateEvents(privateEvents); renderAgenda();
+      renderAgenda();renderHome();
       setSyncStatus("✓ Privé-afspraak opgeslagen op dit toestel");
     }else{
-      if(editId && originalVisibility==="private") savePrivateEvents(loadPrivateEvents().filter(x=>x.id!==editId));
-      if(editId && originalVisibility!=="private" && originalVisibility!==visibility && original) await deleteSharedAgendaRecord(original);
       await saveSharedAgendaRecord(event,originalVisibility!=="private"?original:null);
+      if(editId && originalVisibility==="private") savePrivateEvents(loadPrivateEvents().filter(x=>x.id!==editId));
       data.events=(data.events||[]).filter(x=>x.id!==event.id); data.events.push(event); renderAgenda(); renderHome();
     }
     agendaDialog.close(); resetAgendaPhoto();
@@ -2171,33 +2285,20 @@ agendaForm.onsubmit=async e=>{
   }
 };
 
-window.deleteAgendaEvent=async (id,visibility)=>{
-  if(agendaDeleteInProgress.has(id)) return;
-  if(!confirm("Deze afspraak verwijderen?")) return;
-
-  if(visibility==="private"){
-    savePrivateEvents(loadPrivateEvents().filter(e=>e.id!==id));
-    renderAgenda();
-    renderHome();
-    showSaveWarning("✓ Afspraak verwijderd");
-    return;
-  }
-
-  const record=(data.events||[]).find(e=>e.id===id); if(!record)return;
+window.deleteAgendaEvent=async(id,visibility)=>{
+  if(agendaDeleteInProgress.has(id))return;
+  const event=agendaEventById(id,visibility);if(!event)return;
+  const scope=await chooseAgendaSeriesAction(event,'Wat wil je verwijderen?');if(!scope)return;
+  const source=agendaSource(event);if(!source)return;
+  if(scope!=='occurrence'&&!confirm(source.repeat?'De hele reeks verwijderen?':'Deze afspraak verwijderen?'))return;
   agendaDeleteInProgress.add(id);
   try{
-    await deleteSharedAgendaRecord(record);
-    data.events=(data.events||[]).filter(e=>e.id!==id);
-    localStorage.setItem(KEY,JSON.stringify(data));
-    renderAgenda();
-    renderHome();
-    showSaveWarning("✓ Afspraak verwijderd");
-  }catch(error){
-    console.error("Afspraak verwijderen mislukt",error);
-    showSaveWarning(`Verwijderen mislukt${error?.message?`: ${error.message}`:""}. De afspraak is niet verwijderd.`);
-  }finally{
-    agendaDeleteInProgress.delete(id);
-  }
+    if(scope==='occurrence')await saveAgendaException(source,event.occurrenceDate,{deleted:true});
+    else if(visibility==='private')savePrivateEvents(loadPrivateEvents().filter(e=>e.id!==source.id));
+    else{await deleteSharedAgendaRecord(source);data.events=data.events.filter(e=>e.id!==source.id);}
+    renderAgenda();renderHome();showSaveWarning('✓ Afspraak verwijderd');
+  }catch(error){showSaveWarning(error.message||'Verwijderen mislukt. De afspraak is niet verwijderd.');}
+  finally{agendaDeleteInProgress.delete(id);}
 };
 
 if(window.addTodoBtn) addTodoBtn.onclick=()=>openTodoDialog();
@@ -2566,7 +2667,7 @@ window.addProductToGroceries=id=>{
   if(!p||!currentHousehold) return;
   p.timesUsed=Number(p.timesUsed||0)+1;
   p.lastUsedAt=new Date().toISOString();
-  data.groceries.push({id:crypto.randomUUID(),householdId:currentHousehold,text:productLabel(p),store:p.store||"",productId:p.id,done:false,addedBy:currentPersonName(),addedAt:new Date().toISOString()});
+  data.groceries.push({id:crypto.randomUUID(),householdId:currentHousehold,text:productLabel(p),store:p.store||"",productId:p.id,photo:p.photo||"",done:false,addedBy:currentPersonName(),addedAt:new Date().toISOString()});
   addNotification({householdId:currentHousehold,text:`${currentPersonName()} heeft “${productLabel(p)}” toegevoegd aan de boodschappenlijst${p.store?` voor ${p.store}`:""}.`});
   saveData();
 };
@@ -2583,30 +2684,32 @@ function openSimple(title, fields, mode){
 }
 addGroceryBtn.onclick=()=>{
   const options=(data.products||[]).sort((a,b)=>(Number(b.favorite)-Number(a.favorite))||(Number(b.timesUsed||0)-Number(a.timesUsed||0))).map(p=>`<option value="${p.id}">${escapeHtml(productLabel(p))}${p.store?` — ${escapeHtml(p.store)}`:""}</option>`).join("");
-  openSimple("Product toevoegen",`<label>Zoek of kies product<select name="productId"><option value="">Zelf invoeren</option>${options}</select></label><label>Of typ product<input name="text" list="productNameSuggestions" placeholder="Begin met typen..."></label><datalist id="productNameSuggestions">${(data.products||[]).map(p=>`<option value="${escapeHtml(productLabel(p))}"></option>`).join("")}</datalist><label>Winkel<input name="store" list="storeOptions" placeholder="Bijv. Jumbo"></label>`,"grocery");
+  openSimple("Product toevoegen",`<label>Zoek of kies product<select name="productId"><option value="">Zelf invoeren</option>${options}</select></label><label>Of typ product<input name="text" list="productNameSuggestions" placeholder="Begin met typen..."></label><datalist id="productNameSuggestions">${(data.products||[]).map(p=>`<option value="${escapeHtml(productLabel(p))}"></option>`).join("")}</datalist><label>Winkel<input name="store" list="storeOptions" placeholder="Bijv. Jumbo"></label>${groceryPhotoFields()}`,"grocery");
 };
 addHouseholdBtn.onclick=()=>openHouseholdEditor("");
-simpleForm.onsubmit=e=>{
-  e.preventDefault(); const f=new FormData(simpleForm);
-  if(simpleMode==="editGrocery"){
-    const g=data.groceries.find(x=>x.id===String(f.get("id")||""));
-    if(g){
-      g.text=String(f.get("text")||"").trim();
-      g.store=String(f.get("store")||"").trim();
-      g.note=String(f.get("note")||"").trim();
-      addNotification({householdId:g.householdId,text:`${currentPersonName()} heeft “${g.text}” aangepast op de boodschappenlijst.`});
-    }
-  } else if(simpleMode==="grocery"){
-    const selected=String(f.get("productId")||"");
-    const product=(data.products||[]).find(p=>p.id===selected);
-    const text=(product?productLabel(product):String(f.get("text")||"").trim());
-    if(!text){ alert("Kies of typ eerst een product."); return; }
-    const store=String(f.get("store")||product?.store||"").trim();
-    if(product){ product.timesUsed=Number(product.timesUsed||0)+1; product.lastUsedAt=new Date().toISOString(); }
-    data.groceries.push({id:crypto.randomUUID(),householdId:currentHousehold,text,store,productId:product?.id||"",done:false,addedBy:currentPersonName(),addedAt:new Date().toISOString()});
-    addNotification({householdId:currentHousehold,text:`${currentPersonName()} heeft “${text}” toegevoegd aan de boodschappenlijst${store?` voor ${store}`:""}.`});
-  }
-  simpleForm.reset(); simpleDialog.close(); saveData();
+simpleForm.onsubmit=async e=>{
+  e.preventDefault();
+  if(simpleFields.querySelector('[data-grocery-photo]')?.dataset.processing){showSaveWarning('Even wachten: de foto wordt nog verwerkt.');return;}
+  const button=simpleForm.querySelector('button[type="submit"]');if(button.disabled)return;
+  const f=new FormData(simpleForm), mode=simpleMode, uid=currentUser?.uid;
+  const existing=mode==='editGrocery'?data.groceries.find(g=>g.id===String(f.get('id')||'')):null;
+  if(mode==='editGrocery'&&!existing)return;
+  const product=mode==='grocery'?(data.products||[]).find(p=>p.id===String(f.get('productId')||'')):null;
+  const text=product?productLabel(product):String(f.get('text')||'').trim();
+  if(!text){showSaveWarning('Kies of typ eerst een product.');return;}
+  const id=existing?.id||crypto.randomUUID();const householdId=existing?.householdId||currentHousehold;
+  let photo=String(f.get('photo')||'');button.disabled=true;
+  try{
+    if(isInlineImage(photo))photo=await uploadSharedImage(photo,'groceries',id);
+    if(!currentUser||currentUser.uid!==uid)return;
+    if(existing&&!data.groceries.some(g=>g.id===existing.id))throw new Error('Deze boodschap is inmiddels verwijderd.');
+    const record={...(existing||{}),id,householdId,text,store:String(f.get('store')||product?.store||'').trim(),note:String(f.get('note')||''),photo};
+    if(existing)Object.assign(existing,record);
+    else{data.groceries.push({...record,productId:product?.id||'',done:false,addedBy:currentPersonName(),addedAt:new Date().toISOString()});if(product){product.timesUsed=Number(product.timesUsed||0)+1;product.lastUsedAt=new Date().toISOString();}}
+    addNotification({householdId,text:`${currentPersonName()} heeft “${text}” ${existing?'aangepast op':'toegevoegd aan'} de boodschappenlijst.`});
+    simpleForm.reset();simpleDialog.close();saveData();
+  }catch(error){showSaveWarning(error.message||'De foto of boodschap kon niet worden opgeslagen. Probeer opnieuw.');}
+  finally{button.disabled=false;}
 };
 
 window.deleteWish=id=>{
@@ -2630,7 +2733,7 @@ window.deleteGrocery=id=>{const g=data.groceries.find(x=>x.id===id); if(g)addNot
 window.editGrocery=id=>{
   const g=data.groceries.find(x=>x.id===id); if(!g)return;
   const stores=(data.stores||[]).map(s=>`<option value="${escapeHtml(s)}"></option>`).join("");
-  openSimple("Boodschap bewerken",`<input type="hidden" name="id" value="${g.id}"><label>Product<input name="text" required value="${escapeHtml(g.text)}"></label><label>Winkel<input name="store" list="groceryStoreOptions" value="${escapeHtml(g.store||"")}"></label><datalist id="groceryStoreOptions">${stores}</datalist><label>Notitie<input name="note" value="${escapeHtml(g.note||"")}" placeholder="Bijv. 2 pakken"></label>`,"editGrocery");
+  openSimple("Boodschap bewerken",`<input type="hidden" name="id" value="${g.id}"><label>Product<input name="text" required value="${escapeHtml(g.text)}"></label><label>Winkel<input name="store" list="groceryStoreOptions" value="${escapeHtml(g.store||"")}"></label><datalist id="groceryStoreOptions">${stores}</datalist><label>Notitie<input name="note" value="${escapeHtml(g.note||"")}" placeholder="Bijv. 2 pakken"></label>${groceryPhotoFields(groceryPhoto(g))}`,"editGrocery");
 };
 
 let pendingRecipeGroceriesId="";
@@ -3700,7 +3803,7 @@ if(!firebaseActive){
 if("serviceWorker" in navigator){
   window.addEventListener("load", async ()=>{
     try{
-      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.57");
+      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.58");
       await registration.update();
       let refreshing=false;
       navigator.serviceWorker.addEventListener("controllerchange",()=>{
