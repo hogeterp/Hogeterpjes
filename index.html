@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#3f6f5a">
   <title>Hogeterpjes</title>
-  <link rel="manifest" href="manifest.json?v=1.3.57">
-  <link rel="stylesheet" href="style.css?v=1.3.57">
+  <link rel="manifest" href="manifest.json?v=1.3.58">
+  <link rel="stylesheet" href="style.css?v=1.3.58">
 </head>
 <body>
 
@@ -14,7 +14,7 @@
     <div class="login-card">
       <img class="brand-logo login-brand-logo" src="logo.jpg" alt="Hogeterpjes-logo">
       <p class="eyebrow">Familie-app</p>
-      <div class="title-with-version"><h1>Hogeterpjes</h1><span class="app-version">v1.3.57</span></div>
+      <div class="title-with-version"><h1>Hogeterpjes</h1><span class="app-version">v1.3.58</span></div>
       <p class="login-intro">Log in met je eigen account. Daarna weet de app wie je bent en welke gegevens bij jou horen.</p>
 
       <form id="loginForm">
@@ -36,7 +36,7 @@
       <div>
         <p class="eyebrow" id="topGreeting">Familie-app</p>
         <div class="title-with-version">
-          <div class="top-brand"><img class="brand-logo small-logo" src="logo.jpg" alt=""><div><h1>Hogeterpjes</h1><span class="app-version">v1.3.57</span></div></div>
+          <div class="top-brand"><img class="brand-logo small-logo" src="logo.jpg" alt=""><div><h1>Hogeterpjes</h1><span class="app-version">v1.3.58</span></div></div>
         </div>
       </div>
       <div class="top-actions">
@@ -666,6 +666,8 @@
     </form>
   </dialog>
 
+  <dialog id="groceryPhotoDialog" class="modal"><div class="sheet-head"><h3>Boodschappenfoto</h3><button type="button" data-close>✕</button></div><img id="groceryPhotoFull" class="grocery-photo-full" alt="Boodschappenfoto"></dialog>
+
   <dialog id="simpleDialog" class="modal">
     <form id="simpleForm" method="dialog">
       <div class="sheet-head"><h3 id="simpleTitle">Toevoegen</h3><button type="button" data-close>✕</button></div>
@@ -830,9 +832,11 @@
       <div class="sheet-head"><h3 id="agendaDialogTitle">Afspraak toevoegen</h3><button type="button" data-close>✕</button></div>
       <input id="agendaEditId" type="hidden">
       <input id="agendaEditVisibility" type="hidden">
+      <input id="agendaOccurrenceDate" type="hidden">
 
       <label>Titel<input name="title" required placeholder="Bijvoorbeeld: Tandarts"></label>
       <label>Datum<input name="date" type="date" required></label>
+      <div id="agendaRepeatFields"><label>Herhalen<select id="agendaRepeatFrequency"><option value="">Niet herhalen</option><option value="daily">Dagelijks</option><option value="weekly">Wekelijks</option><option value="fortnightly">Elke twee weken</option><option value="monthly">Maandelijks</option><option value="yearly">Jaarlijks</option></select></label><label id="agendaRepeatUntilLabel" class="hidden">Herhalen tot en met<input id="agendaRepeatUntil" type="date"></label><p id="agendaRepeatSummary" class="muted"></p></div>
 
       <div class="agenda-time-grid">
         <label>Begintijd<input name="startTime" type="time"></label>
@@ -873,6 +877,8 @@
       <button class="primary-btn wide" type="submit">Opslaan</button>
     </form>
   </dialog>
+
+  <dialog id="agendaSeriesChoice" class="modal"><form method="dialog"><h3 id="agendaSeriesTitle">Kies een afspraak</h3><div class="gift-actions"><button class="primary-btn" value="occurrence">Alleen deze afspraak</button><button class="secondary-btn" value="series">Hele reeks</button><button class="text-btn" value="">Annuleren</button></div></form></dialog>
 
   <dialog id="agendaDetailDialog" class="modal agenda-detail-dialog">
     <div class="sheet-head"><h3>Afspraak</h3><button type="button" data-close>✕</button></div>
@@ -997,9 +1003,10 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
-  <script src="firebase-config.js?v=1.3.57"></script>
-  <script src="wish-purchases.js?v=1.3.57"></script>
-  <script src="family-roster.js?v=1.3.57"></script>
-  <script src="app.js?v=1.3.57"></script>
+  <script src="firebase-config.js?v=1.3.58"></script>
+  <script src="wish-purchases.js?v=1.3.58"></script>
+  <script src="family-roster.js?v=1.3.58"></script>
+  <script src="agenda-repeat.js?v=1.3.58"></script>
+  <script src="app.js?v=1.3.58"></script>
 </body>
 </html>
