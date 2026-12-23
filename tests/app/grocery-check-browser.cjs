@@ -1,0 +1,18 @@
+const {chromium}=require('playwright');const assert=require('node:assert/strict');
+(async()=>{const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox'],proxy:{server:process.env.HTTPS_PROXY,bypass:'127.0.0.1,localhost'}});try{
+const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+await page.goto('http://127.0.0.1:8765/',{waitUntil:'networkidle'});await page.waitForFunction(()=>typeof firebaseActive==='boolean'&&window.AgendaRepeat);
+await page.evaluate(()=>new Promise(resolve=>{const stop=firebase.auth().onAuthStateChanged(()=>{stop();resolve();});}));
+await page.evaluate(()=>{currentUser={uid:'tester',email:'tessa@example.test',displayName:'Tessa'};adminSettings.accounts=[{name:'Tessa',email:'tessa@example.test',active:true}];data=cloneDefaults();data.events=[];data.groceries=[];currentHousehold=data.households[0].id;saveData=()=>renderAll();addNotification=()=>{};uploadSharedImage=async()=>{if(window.failUpload)throw Error('Test upload mislukt');return 'https://example.test/photo.jpg';};loginScreen.classList.add('hidden');fillSelects();currentHousehold=accessibleHouseholds()[0].id;navigate('boodschappen');});
+await page.evaluate(()=>{const h=currentHousehold;window.testHouse=h;data.products=[{id:'p',stock:2}];data.groceries=[{id:'a',text:'Melk',householdId:h,productId:'p',done:false},{id:'b',text:'Brood',householdId:h,done:false},{id:'c',text:'Ander huishouden',householdId:'other',done:true}];window.saved='';saveData=()=>{saved=JSON.stringify(data);renderGroceries();};renderGroceries();});
+assert.equal(await page.locator('#clearCheckedGroceriesBtn').isDisabled(),true);
+await page.getByRole('checkbox',{name:'Melk gekocht',exact:true}).check();
+assert.equal(await page.locator('#groceryList .check-row').count(),2);assert.equal(await page.locator('#groceryList .done').count(),1);assert.equal(await page.evaluate(()=>data.products[0].stock),3);
+await page.getByRole('checkbox',{name:'Melk gekocht',exact:true}).uncheck();assert.equal(await page.evaluate(()=>data.products[0].stock),2);
+await page.getByRole('checkbox',{name:'Melk gekocht',exact:true}).check();assert.equal(await page.evaluate(()=>data.products[0].stock),3);
+await page.evaluate(()=>{data=JSON.parse(saved);renderGroceries();});assert.equal(await page.getByRole('checkbox',{name:'Melk gekocht',exact:true}).isChecked(),true);
+page.removeAllListeners('dialog');page.once('dialog',d=>d.dismiss());await page.locator('#clearCheckedGroceriesBtn').click();assert.equal(await page.evaluate(()=>data.groceries.length),3);
+page.once('dialog',d=>d.accept());await page.locator('#clearCheckedGroceriesBtn').click();assert.deepEqual(await page.evaluate(()=>data.groceries.map(g=>g.id)),['b','c']);assert.equal(await page.evaluate(()=>data.products[0].stock),3);assert.equal(await page.locator('#clearCheckedGroceriesBtn').isDisabled(),true);
+await page.getByRole('checkbox',{name:'Brood gekocht',exact:true}).check();assert.equal(await page.locator('#groceryList .check-row').count(),1);page.once('dialog',d=>d.accept());await page.locator('#clearCheckedGroceriesBtn').click();assert.equal(await page.locator('#groceryList .check-row').count(),0);assert.equal(await page.evaluate(()=>data.groceries[0].id),'c');
+assert.deepEqual(errors,[]);console.log('PASS mobile groceries: check/uncheck, retained and persisted rows, stock, cancel, bulk clear, household isolation and empty state');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});
