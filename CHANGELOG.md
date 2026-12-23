@@ -1,3 +1,8 @@
+## v1.3.59
+- Gekochte boodschappen blijven aangevinkt en doorgestreept zichtbaar; uitvinken zet ze terug.
+- Alle aangevinkte producten in het gekozen huishouden kunnen met één knop en bevestiging worden verwijderd.
+- Uitvinken herstelt de voorraadverwerking, zodat opnieuw aanvinken niet dubbel telt.
+
 ## v1.3.58 – Boodschappenfoto’s en herhalende afspraken
 - Foto maken/kiezen, tonen, vergroten, vervangen en verwijderen bij boodschappen.
 - Herhalen per dag/week/twee weken/maand/jaar t/m een einddatum, maximaal 500 keer.

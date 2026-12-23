@@ -1002,7 +1002,10 @@ document.addEventListener('click',event=>{
 });
 
 function renderGroceries(){
-  const rows=data.groceries.filter(g=>g.householdId===currentHousehold && !g.done);
+  const rows=data.groceries.filter(g=>g.householdId===currentHousehold);
+  const checked=rows.filter(g=>g.done).length;
+  clearCheckedGroceriesBtn.disabled=!checked;
+  clearCheckedGroceriesBtn.textContent=`Aangevinkte producten verwijderen (${checked})`;
   const grouped={};
   rows.forEach(g=>{
     const store=(g.store||"Geen winkel opgegeven").trim();
@@ -1012,7 +1015,7 @@ function renderGroceries(){
   groceryList.innerHTML=rows.length?stores.map(store=>`<section class="grocery-store-group">
     <h3 class="grocery-store-title">🏪 ${escapeHtml(store)} <small>${grouped[store].filter(g=>!g.done).length} open</small></h3>
     ${grouped[store].sort((a,b)=>Number(a.done)-Number(b.done)).map(g=>`<div class="check-row ${g.done?"done":""}">
-      <input type="checkbox" ${g.done?"checked":""} onchange="toggleGrocery('${g.id}')">
+      <input type="checkbox" ${g.done?"checked":""} aria-label="${escapeHtml(g.text)} gekocht" onchange="toggleGrocery('${g.id}')">
       <span><strong>${escapeHtml(g.text)}</strong>${g.addedBy||g.source||g.note?`<small class="grocery-meta">${[g.source,g.note,g.addedBy?`door ${g.addedBy}`:""].filter(Boolean).map(escapeHtml).join(" · ")}</small>`:""}</span>
       ${groceryPhoto(g)?`<button type="button" class="grocery-photo-button" data-grocery-view="${escapeHtml(g.id)}" aria-label="Foto van ${escapeHtml(g.text)} vergroten"><img src="${escapeHtml(groceryPhoto(g))}" alt="${escapeHtml(g.text)}" loading="lazy"></button>`:''}
       <div class="row-actions"><button onclick="editGrocery('${g.id}')" aria-label="Bewerken">✏️</button><button onclick="deleteGrocery('${g.id}')" aria-label="Verwijderen">🗑️</button></div>
@@ -2723,10 +2726,20 @@ window.deleteWish=id=>{
 window.toggleGrocery=id=>{
   const g=data.groceries.find(x=>x.id===id);
   if(!g) return;
+  g.done=!g.done;
   const p=(data.products||[]).find(x=>x.id===g.productId);
-  if(p && !g.stockProcessed){ p.stock=Number(p.stock||0)+1; g.stockProcessed=true; }
-  addNotification({householdId:g.householdId,text:`${currentPersonName()} heeft “${g.text}” afgevinkt.`});
-  data.groceries=data.groceries.filter(x=>x.id!==id);
+  if(p && g.done && !g.stockProcessed){p.stock=Number(p.stock||0)+1;g.stockProcessed=true;}
+  else if(p && !g.done && g.stockProcessed){p.stock=Math.max(0,Number(p.stock||0)-1);g.stockProcessed=false;}
+  addNotification({householdId:g.householdId,text:`${currentPersonName()} heeft “${g.text}” ${g.done?'afgevinkt':'weer op de boodschappenlijst gezet'}.`});
+  saveData();
+};
+clearCheckedGroceriesBtn.onclick=()=>{
+  const householdId=currentHousehold;
+  const checked=data.groceries.filter(g=>g.householdId===householdId && g.done);
+  if(!checked.length)return;
+  if(!confirm(`${checked.length} aangevinkte producten uit deze boodschappenlijst verwijderen?`))return;
+  data.groceries=data.groceries.filter(g=>g.householdId!==householdId || !g.done);
+  addNotification({householdId,text:`${currentPersonName()} heeft ${checked.length} aangevinkte producten van de boodschappenlijst verwijderd.`});
   saveData();
 };
 window.deleteGrocery=id=>{const g=data.groceries.find(x=>x.id===id); if(g)addNotification({householdId:g.householdId,text:`${currentPersonName()} heeft “${g.text}” verwijderd van de boodschappenlijst.`}); data.groceries=data.groceries.filter(x=>x.id!==id);saveData();};
@@ -3803,7 +3816,7 @@ if(!firebaseActive){
 if("serviceWorker" in navigator){
   window.addEventListener("load", async ()=>{
     try{
-      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.58");
+      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.59");
       await registration.update();
       let refreshing=false;
       navigator.serviceWorker.addEventListener("controllerchange",()=>{
