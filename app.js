@@ -737,7 +737,8 @@ function formatAgendaDate(event){
     weekday:"short",day:"numeric",month:"short",year:"numeric"
   }).format(date);
   const times=[event.startTime,event.endTime].filter(Boolean).join(" – ");
-  const result=times ? `${dateText} · ${times}` : dateText;
+  const range=event.endDate&&event.endDate!==event.date?`${dateText} t/m ${fmtDate(event.endDate)}`:dateText;
+  const result=times ? `${range} · ${times}` : range;
   return event.repeat?`${result} · 🔁 ${AgendaRepeat.labels[event.repeat.frequency]||'Herhaling'}`:result;
 }
 
@@ -803,13 +804,13 @@ function updateAgendaRepeatFields(){
 }
 agendaRepeatFrequency.onchange=updateAgendaRepeatFields;
 agendaRepeatUntil.onchange=updateAgendaRepeatFields;
-agendaForm.elements.date.addEventListener('change',updateAgendaRepeatFields);
+agendaForm.elements.date.addEventListener('change',()=>{agendaEndDate.min=agendaForm.elements.date.value;updateAgendaRepeatFields();});
 
 
 function agendaEventHasPassed(event){
   const now=new Date();
   const endTime=event.endTime || event.startTime || "23:59";
-  return new Date(`${event.date}T${endTime}:00`) < now;
+  return new Date(`${event.endDate||event.date}T${endTime}:00`) < now;
 }
 function agendaDayLabel(dateIso){
   const today=new Date(); today.setHours(0,0,0,0);
@@ -820,6 +821,40 @@ function agendaDayLabel(dateIso){
   if(diff===-1) return "Gisteren";
   return new Intl.DateTimeFormat("nl-NL",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(date);
 }
+let agendaView='month';
+let agendaMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1,12);
+let agendaSelectedDay=isoDate(new Date());
+function agendaOwner(event){return event?.agendaPerson||event?.createdByName||'Onbekend';}
+function agendaColor(name){
+  let hash=0;for(const letter of name)hash=(Math.imul(hash,31)+letter.charCodeAt(0))|0;
+  return `hsl(${((hash%360)+360)%360} 58% 34%)`;
+}
+function fillAgendaPersons(value=currentPersonName()){
+  const names=[...new Set([...data.family.map(p=>p.name),value].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'nl'));
+  agendaPerson.innerHTML=names.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');agendaPerson.value=value;
+}
+function renderAgendaMonth(rows){
+  const year=agendaMonth.getFullYear(),month=agendaMonth.getMonth();
+  agendaMonthTitle.textContent=new Intl.DateTimeFormat('nl-NL',{month:'long',year:'numeric'}).format(agendaMonth);
+  const start=new Date(year,month,1,12);start.setDate(1-(start.getDay()+6)%7);
+  const today=isoDate(new Date());let html='';const owners=new Set();
+  for(let i=0;i<42;i++){
+    const day=new Date(start);day.setDate(start.getDate()+i);const date=isoDate(day);
+    const events=rows.filter(e=>e.date<=date&&(e.endDate||e.date)>=date).sort((a,b)=>(a.startTime||'').localeCompare(b.startTime||''));
+    if(day.getMonth()===month)events.forEach(e=>owners.add(agendaOwner(e)));
+    const names=[...new Set(events.map(agendaOwner))];
+    const label=`${agendaDayLabel(date)}: ${events.length} ${events.length===1?'afspraak':'afspraken'}${names.length?', '+names.join(', '):''}`;
+    html+=`<button type="button" class="agenda-month-day ${day.getMonth()!==month?'outside-month':''} ${date===today?'is-today':''} ${date===agendaSelectedDay?'is-selected':''}" data-agenda-day="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${date===agendaSelectedDay}" ${date===today?'aria-current="date"':''}><span class="agenda-day-number">${day.getDate()}</span><span class="agenda-day-colors">${names.slice(0,3).map(name=>`<i style="background:${agendaColor(name)}" aria-hidden="true"></i>`).join('')}</span>${events.length?`<small>${events.length}</small>`:'<small aria-hidden="true">&nbsp;</small>'}</button>`;
+  }
+  agendaMonthGrid.innerHTML=html;
+  agendaColorLegend.innerHTML=[...owners].sort((a,b)=>a.localeCompare(b,'nl')).map(name=>`<span><i style="background:${agendaColor(name)}" aria-hidden="true"></i>${escapeHtml(name)}</span>`).join('')||'<span class="muted">Geen afspraken deze maand.</span>';
+}
+agendaMonthGrid.addEventListener('click',event=>{const day=event.target.closest('[data-agenda-day]');if(!day)return;agendaSelectedDay=day.dataset.agendaDay;agendaMonth=new Date(agendaSelectedDay.slice(0,7)+'-01T12:00:00');renderAgenda();});
+agendaPrevMonth.onclick=()=>{agendaMonth.setMonth(agendaMonth.getMonth()-1);agendaSelectedDay=isoDate(agendaMonth);renderAgenda();};
+agendaNextMonth.onclick=()=>{agendaMonth.setMonth(agendaMonth.getMonth()+1);agendaSelectedDay=isoDate(agendaMonth);renderAgenda();};
+agendaTodayBtn.onclick=()=>{agendaMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1,12);agendaSelectedDay=isoDate(new Date());renderAgenda();};
+agendaMonthViewBtn.onclick=()=>{agendaView='month';renderAgenda();};
+agendaListViewBtn.onclick=()=>{agendaView='list';renderAgenda();};
 function renderAgenda(){
   if(!window.agendaList) return;
   const type=agendaTypeFilter.value || "";
@@ -827,14 +862,19 @@ function renderAgenda(){
   agendaHouseholdFilter.innerHTML=`<option value="">Alle huishoudens</option>`+data.households.filter(h=>userHouseholdIds().includes(h.id)).map(h=>`<option value="${h.id}">${h.name}</option>`).join("");
   agendaHouseholdFilter.value=householdId;
   let rows=getVisibleAgendaEvents().filter(e=>(!type||e.visibility===type)&&(!householdId||e.householdId===householdId));
-  rows=rows.filter(e=>showPastAgenda ? agendaEventHasPassed(e) : !agendaEventHasPassed(e));
+  const monthView=agendaView==='month';
+  agendaMonthPanel.classList.toggle('hidden',!monthView);togglePastAgendaBtn.classList.toggle('hidden',monthView);
+  agendaSelectedDayTitle.classList.toggle('hidden',!monthView);agendaSelectedDayTitle.textContent=agendaDayLabel(agendaSelectedDay);
+  agendaMonthViewBtn.setAttribute('aria-pressed',String(monthView));agendaListViewBtn.setAttribute('aria-pressed',String(!monthView));
+  if(monthView){renderAgendaMonth(rows);rows=rows.filter(e=>e.date<=agendaSelectedDay&&(e.endDate||e.date)>=agendaSelectedDay);}
+  else rows=rows.filter(e=>showPastAgenda ? agendaEventHasPassed(e) : !agendaEventHasPassed(e));
   rows.sort((a,b)=>(a.date+" "+(a.startTime||"")).localeCompare(b.date+" "+(b.startTime||"")));
-  if(showPastAgenda) rows.reverse();
+  if(!monthView&&showPastAgenda) rows.reverse();
   if(window.togglePastAgendaBtn) togglePastAgendaBtn.textContent=showPastAgenda?"Toekomstige afspraken":"Eerdere afspraken";
   const groups={}; rows.forEach(e=>(groups[e.date]||=[]).push(e));
-  agendaList.innerHTML=rows.length?Object.entries(groups).map(([date,events])=>`<section class="agenda-day-group"><h3 class="agenda-day-title">${agendaDayLabel(date)}</h3>${events.map(e=>`<article class="item-card agenda-card agenda-card-clickable" role="button" tabindex="0" onclick="openAgendaDetails('${e.id}','${e.visibility}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAgendaDetails('${e.id}','${e.visibility}')}" aria-label="Open afspraak ${escapeHtml(e.title)}">
-    <div class="agenda-card-head"><div><span class="agenda-scope">${agendaScopeLabel(e)}</span><h3>${escapeHtml(e.title)}</h3><div class="meta">${formatAgendaDate(e)}</div></div><div class="agenda-card-actions"><button class="mini-btn" type="button" onclick="event.stopPropagation();addToCalendar('${e.id}','${e.visibility}')">📅 Toevoegen</button><button class="mini-btn danger-mini" type="button" onclick="event.stopPropagation();deleteAgendaEvent('${e.id}','${e.visibility}')">Verwijderen</button></div></div>
-    ${e.location?`<p>📍 ${escapeHtml(e.location)}</p>`:""}${e.photo?`<img class="agenda-card-photo" src="${e.photo}" alt="Foto bij ${escapeHtml(e.title)}">`:""}${e.note?`<p>${escapeHtml(e.note).replaceAll("\\n","<br>")}</p>`:""}<small class="agenda-tap-hint">Tik om te bekijken of wijzigen</small></article>`).join("")}</section>`).join(""):`<div class="card muted">${showPastAgenda?"Geen eerdere afspraken.":"Geen komende afspraken."}</div>`;
+  agendaList.innerHTML=rows.length?Object.entries(groups).map(([date,events])=>`<section class="agenda-day-group">${monthView?'':`<h3 class="agenda-day-title">${agendaDayLabel(date)}</h3>`}${events.map(e=>`<article class="item-card agenda-card agenda-card-clickable" role="button" tabindex="0" onclick="openAgendaDetails('${e.id}','${e.visibility}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAgendaDetails('${e.id}','${e.visibility}')}" aria-label="Open afspraak ${escapeHtml(e.title)}" style="border-left:5px solid ${agendaColor(agendaOwner(e))}">
+    <div class="agenda-card-head"><div><span class="agenda-scope">${agendaScopeLabel(e)}</span><small class="agenda-person-label">${escapeHtml(agendaOwner(e))}</small><h3>${escapeHtml(e.title)}</h3><div class="meta">${formatAgendaDate(e)}</div></div><div class="agenda-card-actions"><button class="mini-btn" type="button" onclick="event.stopPropagation();addToCalendar('${e.id}','${e.visibility}')">📅 Toevoegen</button><button class="mini-btn danger-mini" type="button" onclick="event.stopPropagation();deleteAgendaEvent('${e.id}','${e.visibility}')">Verwijderen</button></div></div>
+    ${e.location?`<p>📍 ${escapeHtml(e.location)}</p>`:""}${e.photo?`<img class="agenda-card-photo" src="${e.photo}" alt="Foto bij ${escapeHtml(e.title)}">`:""}${e.note?`<p>${escapeHtml(e.note).replaceAll("\\n","<br>")}</p>`:""}<small class="agenda-tap-hint">Tik om te bekijken of wijzigen</small></article>`).join("")}</section>`).join(""):`<div class="card muted">${monthView?"Geen afspraken op deze dag.":showPastAgenda?"Geen eerdere afspraken.":"Geen komende afspraken."}</div>`;
 }
 function fillAgendaHouseholds(){
   const allowed=data.households.filter(h=>userHouseholdIds().includes(h.id));
@@ -1512,7 +1552,7 @@ function renderHome(){
   }).join("") : `<p class="muted">Voor vandaag staat nog niets gepland.</p>`;
 
   const visibleAgenda=getVisibleAgendaEvents()
-    .filter(e=>e.date>=todayIso)
+    .filter(e=>(e.endDate||e.date)>=todayIso)
     .sort((a,b)=>(a.date+" "+(a.startTime||"")).localeCompare(b.date+" "+(b.startTime||"")))
     .slice(0,4);
 
@@ -2028,12 +2068,13 @@ function agendaEventById(id,visibility){
   return getVisibleAgendaEvents().find(x=>x.id===id && x.visibility===visibility);
 }
 function calendarEnd(event){
-  if(event.endTime) return icsDatePart(event.date,event.endTime);
+  if(event.endTime && event.startTime) return icsDatePart(event.endDate||event.date,event.endTime);
+  if(event.endDate && event.startTime)return icsDatePart(event.endDate,event.startTime);
   if(event.startTime){
     const d=new Date(`${event.date}T${event.startTime}:00`); d.setHours(d.getHours()+1);
     return `${String(d.getFullYear())}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}T${String(d.getHours()).padStart(2,"0")}${String(d.getMinutes()).padStart(2,"0")}00`;
   }
-  const d=new Date(`${event.date}T12:00:00`); d.setDate(d.getDate()+1);
+  const d=new Date(`${event.endDate||event.date}T12:00:00`); d.setDate(d.getDate()+1);
   return `${String(d.getFullYear())}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}`;
 }
 function getCalendarPreference(){
@@ -2175,6 +2216,8 @@ window.editAgendaFromDetails=async()=>{
   agendaDialogTitle.textContent=single?"Alleen deze afspraak wijzigen":(source.repeat?"Hele reeks wijzigen":"Afspraak wijzigen");
   agendaForm.elements.title.value=event.title||"";
   agendaForm.elements.date.value=event.date||"";
+  agendaEndDate.value=event.endDate||'';agendaEndDate.min=event.date||'';
+  fillAgendaPersons(agendaOwner(event));agendaPerson.disabled=single;
   agendaForm.elements.startTime.value=event.startTime||"";
   agendaForm.elements.endTime.value=event.endTime||"";
   agendaForm.elements.visibility.value=event.visibility||"private";
@@ -2199,6 +2242,8 @@ addAgendaBtn.onclick=()=>{
   agendaDialogTitle.textContent="Afspraak toevoegen";
   resetAgendaPhoto();
   agendaForm.elements.date.value=isoDate(new Date());
+  agendaEndDate.min=agendaForm.elements.date.value;
+  fillAgendaPersons();agendaPerson.disabled=false;
   updateAgendaRepeatFields();
   fillAgendaHouseholds();
   agendaDialog.showModal();
@@ -2243,6 +2288,8 @@ agendaForm.onsubmit=async e=>{
     id:editId || crypto.randomUUID(),
     title:String(f.get("title")||"").trim(),
     date:f.get("date"),
+    endDate:String(f.get("endDate")||''),
+    agendaPerson:occurrenceDate?agendaOwner(original):String(f.get('agendaPerson')||currentPersonName()),
     startTime:f.get("startTime"),
     endTime:f.get("endTime"),
     visibility,
@@ -2263,6 +2310,7 @@ agendaForm.onsubmit=async e=>{
   try{
     if(editId&&!original)throw new Error('Deze afspraak bestaat niet meer. Vernieuw de agenda.');
     AgendaRepeat.dates(event);
+    if(event.startTime&&event.endTime&&(event.endDate||event.date)===event.date&&event.endTime<event.startTime)throw new Error('De eindtijd moet na de begintijd liggen, of kies een latere einddatum.');
     if(occurrenceDate){
       await saveAgendaException(original,occurrenceDate,event);
       agendaDialog.close();resetAgendaPhoto();showSaveWarning('✓ Alleen deze afspraak aangepast');return;
@@ -2277,6 +2325,7 @@ agendaForm.onsubmit=async e=>{
       if(editId && originalVisibility==="private") savePrivateEvents(loadPrivateEvents().filter(x=>x.id!==editId));
       data.events=(data.events||[]).filter(x=>x.id!==event.id); data.events.push(event); renderAgenda(); renderHome();
     }
+    if(agendaView==='month'){agendaSelectedDay=event.date;agendaMonth=new Date(event.date.slice(0,7)+'-01T12:00:00');renderAgenda();}
     agendaDialog.close(); resetAgendaPhoto();
     showSaveWarning("✓ Afspraak opgeslagen");
   }catch(error){
@@ -3816,7 +3865,7 @@ if(!firebaseActive){
 if("serviceWorker" in navigator){
   window.addEventListener("load", async ()=>{
     try{
-      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.59");
+      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.60");
       await registration.update();
       let refreshing=false;
       navigator.serviceWorker.addEventListener("controllerchange",()=>{
