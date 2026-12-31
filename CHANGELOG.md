@@ -1,3 +1,9 @@
+## v1.3.60
+- Maandkalender met kleurtjes en legenda per persoon, aantallen per dag en aanklikbare dagdetails; de afsprakenlijst blijft beschikbaar.
+- Bij afspraken kan ‘Van wie?’ worden gekozen, los van wie de afspraak mag zien.
+- Einddatum voor vakanties en andere meerdaagse afspraken, inclusief alle dagen in het overzicht, lopende vakanties op Home en correcte einddatum bij agenda-export.
+- Herhalende meerdaagse afspraken behouden hun duur; één afspraak kan afzonderlijk worden aangepast.
+
 ## v1.3.59
 - Gekochte boodschappen blijven aangevinkt en doorgestreept zichtbaar; uitvinken zet ze terug.
 - Alle aangevinkte producten in het gekozen huishouden kunnen met één knop en bevestiging worden verwijderd.
