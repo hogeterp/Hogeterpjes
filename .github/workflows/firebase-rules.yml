@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - wish-purchases.js
+      - boeken/**
+      - tests/app/books-library.cjs
       - agenda-repeat.js
       - tests/app/agenda-repeat.cjs
       - family-roster.js
@@ -17,6 +19,8 @@ on:
   pull_request:
     paths:
       - wish-purchases.js
+      - boeken/**
+      - tests/app/books-library.cjs
       - agenda-repeat.js
       - tests/app/agenda-repeat.cjs
       - family-roster.js
@@ -75,6 +79,8 @@ jobs:
         run: node tests/app/family-roster.cjs
       - name: Test recurring agenda dates and isolated exceptions
         run: node tests/app/agenda-repeat.cjs
+      - name: Test book import validation and duplicates
+        run: node tests/app/books-library.cjs
       - name: Install isolated emulator test dependencies
         working-directory: tests/firebase
         run: npm ci --no-audit --no-fund

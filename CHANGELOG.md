@@ -1,3 +1,9 @@
+## v1.3.62
+- Aparte pagina Boeken via Meer, privé voor Rinze en Christa, met eigen leeslijsten, zoeken en filters voor gelezen/nog te lezen.
+- Boeken toevoegen, wijzigen, verwijderen en afvinken als gelezen; bestaande boeken blijven behouden.
+- Importeren met vooraf getoonde aantallen en behoud van gelezen-vinkjes. Dubbele boeken worden overgeslagen en bestaande statussen blijven intact.
+- Boekenwijzigingen gebruiken transacties en laten campingideeën ongemoeid. Leeslijsten worden niet in de openbare websitebestanden opgenomen.
+
 ## v1.3.61
 - Tikken op een kalenderdag brengt de dagafspraken direct in beeld, onder de vaste kop. Ook een lege dag toont direct dat er niets gepland is.
 

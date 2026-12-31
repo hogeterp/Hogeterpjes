@@ -899,7 +899,7 @@ function fillAgendaHouseholds(){
 
 function navigate(page){
   if(page==="dagboek" && !isDiaryOwner()){ alert("Het dagboek is alleen beschikbaar voor Rinze."); return; }
-  if(page==="samen-ideeen" && !isVaultPerson()){ alert("Deze ideeën zijn alleen beschikbaar voor Rinze en Christa."); return; }
+  if((page==="samen-ideeen"||page==="boeken") && !isVaultPerson()){ alert("Deze ideeën zijn alleen beschikbaar voor Rinze en Christa."); return; }
   if(page==="meer"){ document.querySelector("#moreDialog").showModal(); return; }
   document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.dataset.page===page));
   document.querySelectorAll(".bottom-nav button").forEach(x=>x.classList.toggle("active",x.dataset.nav===page));
@@ -3194,6 +3194,7 @@ logoutBtn.onclick=async()=>{
   if(privateTodosUnsubscribe){ privateTodosUnsubscribe(); privateTodosUnsubscribe=null; }
   if(coupleIdeasUnsubscribe){ coupleIdeasUnsubscribe(); coupleIdeasUnsubscribe=null; }
   coupleIdeas={campings:[],books:[]};
+  pendingBooksImport=null; if(window.booksImportDialog?.open)booksImportDialog.close(); if(window.bookDialog?.open)bookDialog.close();
   diaryEntries=[];
   privateGiftIdeas=[];
   privateTodos=[];
@@ -3364,19 +3365,17 @@ function subscribeCoupleIdeas(){
 }
 async function saveCoupleIdeas(){
   if(!db||!currentUser||!isVaultPerson()) throw new Error("Geen toegang");
-  await db.doc(COUPLE_IDEAS_DOC).set({campings:coupleIdeas.campings||[],books:coupleIdeas.books||[],updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:currentPersonName()},{merge:true});
+  await db.doc(COUPLE_IDEAS_DOC).set({campings:coupleIdeas.campings||[],updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:currentPersonName()},{merge:true});
 }
 function renderCoupleIdeas(){
   const visible=isVaultPerson();
   if(window.coupleIdeasMenuBtn) coupleIdeasMenuBtn.classList.toggle("hidden",!visible);
   if(!window.campingList||!window.bookList) return;
-  if(!visible){ campingList.innerHTML=""; bookList.innerHTML=""; return; }
+  if(!visible){ campingList.innerHTML=""; renderBooks(); return; }
   const q=(window.campingSearch?.value||"").trim().toLowerCase();
   const camps=(coupleIdeas.campings||[]).filter(c=>[c.name,c.country,c.place,c.note].join(" ").toLowerCase().includes(q)).sort((a,b)=>(a.country||"").localeCompare(b.country||"","nl")||(a.name||"").localeCompare(b.name||"","nl"));
   let last=""; campingList.innerHTML=camps.length?camps.map(c=>{const country=c.country||"Overig";const head=country!==last?(last=country,`<h4 class="couple-country">${escapeHtml(country)}</h4>`):"";return `${head}<article class="couple-item"><div class="couple-item-head"><div><h4>${escapeHtml(c.name)}</h4><div class="meta">${c.place?`📍 ${escapeHtml(c.place)}`:""}</div></div><span class="couple-status">${coupleStatusLabel(c.status)}</span></div>${c.note?`<p>${escapeHtml(c.note).replaceAll("\n","<br>")}</p>`:""}${c.link?`<a href="${escapeHtml(c.link)}" target="_blank" rel="noopener">Website bekijken</a>`:""}<div class="couple-actions"><button class="secondary-btn" type="button" onclick="openCampingDialog('${c.id}')">Bewerken</button></div></article>`}).join(""):'<div class="muted">Nog geen campingideeën.</div>';
-  const showRead=window.showReadBooks?.checked!==false;
-  const books=(coupleIdeas.books||[]).filter(b=>showRead||!b.read).sort((a,b)=>Number(a.read)-Number(b.read)||(a.title||"").localeCompare(b.title||"","nl"));
-  bookList.innerHTML=books.length?books.map(b=>`<article class="couple-item ${b.read?"book-read":""}"><div class="couple-item-head"><div><h4>${escapeHtml(b.title)}</h4>${b.author?`<div class="meta">${escapeHtml(b.author)}</div>`:""}</div><span class="couple-status">${b.read?"✅ Gelezen":"📖 Nog lezen"}</span></div>${b.note?`<p>${escapeHtml(b.note).replaceAll("\n","<br>")}</p>`:""}<label class="read-toggle"><input type="checkbox" ${b.read?"checked":""} onchange="toggleBookRead('${b.id}',this.checked)"> Gelezen</label><div class="couple-actions"><button class="secondary-btn" type="button" onclick="openBookDialog('${b.id}')">Bewerken</button></div></article>`).join(""):'<div class="muted">Nog geen boeken op de leeslijst.</div>';
+  renderBooks();
 }
 function openCampingDialog(id=""){
   if(!isVaultPerson()) return; const c=(coupleIdeas.campings||[]).find(x=>x.id===id);
@@ -3384,9 +3383,9 @@ function openCampingDialog(id=""){
 }
 function openBookDialog(id=""){
   if(!isVaultPerson()) return; const b=(coupleIdeas.books||[]).find(x=>x.id===id);
-  bookForm.reset(); bookEditId.value=b?.id||""; bookDialogTitle.textContent=b?"Boek bewerken":"Boek toevoegen"; bookTitle.value=b?.title||""; bookAuthor.value=b?.author||""; bookNote.value=b?.note||""; bookRead.checked=!!b?.read; deleteBookBtn.classList.toggle("hidden",!b); bookDialog.showModal();
+  bookForm.reset(); bookEditId.value=b?.id||""; bookDialogTitle.textContent=b?"Boek bewerken":"Boek toevoegen"; bookTitle.value=b?.title||""; bookAuthor.value=b?.author||""; bookNote.value=b?.note||""; bookRead.checked=!!b?.read; bookReader.value=b?.reader|| (b?'Samen':(['Christa','Rinze'].includes(currentPersonName())?currentPersonName():'Samen')); deleteBookBtn.classList.toggle("hidden",!b); bookDialog.showModal();
 }
-async function toggleBookRead(id,read){ const b=(coupleIdeas.books||[]).find(x=>x.id===id); if(!b)return; const old=b.read; b.read=!!read; renderCoupleIdeas(); try{await saveCoupleIdeas();}catch(e){b.read=old;renderCoupleIdeas();showSaveWarning("Gelezen-status kon niet worden opgeslagen.");} }
+
 
 function normalizeEmail(value){ return String(value||"").trim().toLowerCase(); }
 function isVaultPerson(){
@@ -3854,9 +3853,87 @@ if(window.campingSearch) campingSearch.oninput=renderCoupleIdeas;
 if(window.campingForm) campingForm.onsubmit=async e=>{e.preventDefault();const id=campingEditId.value,existing=(coupleIdeas.campings||[]).find(x=>x.id===id);const record={id:existing?.id||crypto.randomUUID(),name:campingName.value.trim(),country:campingCountry.value.trim(),place:campingPlace.value.trim(),link:campingLink.value.trim(),status:campingStatus.value,note:campingNote.value.trim()};if(existing)Object.assign(existing,record);else coupleIdeas.campings.push(record);campingDialog.close();renderCoupleIdeas();try{await saveCoupleIdeas();}catch(err){showSaveWarning("Camping kon niet worden opgeslagen. Publiceer de Firestore-regels van v1.3.45.");}};
 if(window.deleteCampingBtn) deleteCampingBtn.onclick=async()=>{const id=campingEditId.value;if(!id||!confirm("Deze camping verwijderen?"))return;coupleIdeas.campings=coupleIdeas.campings.filter(x=>x.id!==id);campingDialog.close();renderCoupleIdeas();try{await saveCoupleIdeas();}catch(err){showSaveWarning("Camping verwijderen mislukt.");}};
 if(window.addBookBtn) addBookBtn.onclick=()=>openBookDialog();
-if(window.showReadBooks) showReadBooks.onchange=renderCoupleIdeas;
-if(window.bookForm) bookForm.onsubmit=async e=>{e.preventDefault();const id=bookEditId.value,existing=(coupleIdeas.books||[]).find(x=>x.id===id);const record={id:existing?.id||crypto.randomUUID(),title:bookTitle.value.trim(),author:bookAuthor.value.trim(),note:bookNote.value.trim(),read:bookRead.checked};if(existing)Object.assign(existing,record);else coupleIdeas.books.push(record);bookDialog.close();renderCoupleIdeas();try{await saveCoupleIdeas();}catch(err){showSaveWarning("Boek kon niet worden opgeslagen. Publiceer de Firestore-regels van v1.3.45.");}};
-if(window.deleteBookBtn) deleteBookBtn.onclick=async()=>{const id=bookEditId.value;if(!id||!confirm("Dit boek verwijderen?"))return;coupleIdeas.books=coupleIdeas.books.filter(x=>x.id!==id);bookDialog.close();renderCoupleIdeas();try{await saveCoupleIdeas();}catch(err){showSaveWarning("Boek verwijderen mislukt.");}};
+
+let booksWriteInProgress=false,pendingBooksImport=null;
+function renderBooks(){
+ const visible=isVaultPerson();booksMenuBtn.classList.toggle('hidden',!visible);
+ if(!visible){bookList.innerHTML='';bookSummary.textContent='';if(document.querySelector('.page.active')?.dataset.page==='boeken')navigate('home');return;}
+ const reader=bookReaderFilter.value,status=bookStatusFilter.value,q=bookSearch.value.trim().toLocaleLowerCase('nl');
+ const all=(coupleIdeas.books||[]).filter(b=>!reader||(b.reader||'Samen')===reader);
+ const read=all.filter(b=>b.read).length;
+ const rows=all.filter(b=>(!status||(status==='read'?b.read:!b.read))&&[b.title,b.author,b.note].join(' ').toLocaleLowerCase('nl').includes(q)).sort((a,b)=>(a.author||'').localeCompare(b.author||'','nl')||(a.title||'').localeCompare(b.title||'','nl'));
+ bookSummary.textContent=`${all.length} boeken · ${read} gelezen · ${all.length-read} nog lezen${q||status?` · ${rows.length} getoond`:''}`;
+ bookList.innerHTML=rows.length?rows.map(b=>`<article class="couple-item book-card ${b.read?'book-read':''}"><div class="couple-item-head"><div><h4>${escapeHtml(b.title)}</h4><div class="meta">${escapeHtml(b.author||'Auteur onbekend')} · ${escapeHtml(b.reader||'Samen')}</div></div><span class="couple-status">${b.read?'✅ Gelezen':'📖 Nog lezen'}</span></div>${b.note?`<p>${escapeHtml(b.note)}</p>`:''}<label class="read-toggle"><input type="checkbox" data-book-read="${escapeHtml(b.id)}" ${b.read?'checked':''} ${booksWriteInProgress?'disabled':''}> Gelezen</label><div class="couple-actions"><button class="secondary-btn" data-book-edit="${escapeHtml(b.id)}" type="button" ${booksWriteInProgress?'disabled':''}>Bewerken</button></div></article>`).join(''):'<div class="card muted">Geen boeken gevonden. Voeg een boek toe of pas je filters aan.</div>';
+}
+async function writeBooks(change){
+ if(booksWriteInProgress)throw Error('Even wachten: er worden boeken opgeslagen.');
+ if(!db||!currentUser||!isVaultPerson())throw Error('Log opnieuw in om boeken op te slaan.');
+ const uid=currentUser.uid;booksWriteInProgress=true;renderBooks();
+ try{
+  const ref=db.doc(COUPLE_IDEAS_DOC);
+  const result=await db.runTransaction(async tx=>{
+   const snap=await tx.get(ref);const value=snap.exists?(snap.data()||{}):{};
+   const books=change(Array.isArray(value.books)?value.books:[]);
+   if(new TextEncoder().encode(JSON.stringify(books)).length>800000)throw Error('De boekenlijst is te groot om op te slaan.');
+   tx.set(ref,{books,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:currentPersonName()},{merge:true});return books;
+  });
+  if(currentUser?.uid===uid&&isVaultPerson()){coupleIdeas.books=result;renderBooks();}
+  return result;
+ }finally{booksWriteInProgress=false;renderBooks();}
+}
+bookSearch.oninput=renderBooks;bookReaderFilter.onchange=renderBooks;bookStatusFilter.onchange=renderBooks;
+bookList.addEventListener('click',event=>{const edit=event.target.closest('[data-book-edit]');if(edit)openBookDialog(edit.dataset.bookEdit);});
+bookList.addEventListener('change',async event=>{
+ const input=event.target.closest('[data-book-read]');if(!input)return;const id=input.dataset.bookRead,read=input.checked;
+ try{await writeBooks(books=>{if(!books.some(b=>b.id===id))throw Error('Dit boek is inmiddels verwijderd.');return books.map(b=>b.id===id?{...b,read}:b);});}
+ catch(error){renderBooks();showSaveWarning(error.message||'Gelezen-status opslaan mislukt.');}
+});
+bookForm.onsubmit=async event=>{
+ event.preventDefault();if(booksWriteInProgress)return;
+ const id=bookEditId.value||crypto.randomUUID(),editing=!!bookEditId.value;
+ const record={id,title:bookTitle.value.trim(),author:bookAuthor.value.trim(),reader:bookReader.value,note:bookNote.value.trim(),read:bookRead.checked};
+ if(!record.title)return;
+ const button=bookForm.querySelector('button[type=submit]');button.disabled=true;
+ try{
+  await writeBooks(books=>{
+   if(editing&&!books.some(b=>b.id===id))throw Error('Dit boek is inmiddels verwijderd.');
+   if(books.some(b=>b.id!==id&&BookLibrary.key(b)===BookLibrary.key(record)))throw Error('Dit boek staat al op deze leeslijst.');
+   return editing?books.map(b=>b.id===id?{...b,...record}:b):[...books,record];
+  });
+  bookDialog.close();showSaveWarning('✓ Boek opgeslagen');
+ }catch(error){showSaveWarning(error.message||'Boek opslaan mislukt. Probeer opnieuw.');}
+ finally{button.disabled=false;}
+};
+deleteBookBtn.onclick=async()=>{
+ const id=bookEditId.value;if(!id||booksWriteInProgress||!confirm('Dit boek verwijderen?'))return;
+ try{await writeBooks(books=>books.filter(b=>b.id!==id));bookDialog.close();showSaveWarning('✓ Boek verwijderd');}
+ catch(error){showSaveWarning(error.message||'Boek verwijderen mislukt.');}
+};
+importBooksBtn.onclick=()=>{booksImportFile.value='';booksImportFile.click();};
+booksImportFile.onchange=async()=>{
+ const file=booksImportFile.files?.[0],uid=currentUser?.uid;if(!file||!isVaultPerson())return;
+ try{
+  if(file.size>1024*1024)throw Error('Kies het kleine, voorbereide boekenbestand (maximaal 1 MB).');
+  const incoming=BookLibrary.parseImport(JSON.parse(await file.text()));
+  if(currentUser?.uid!==uid||!isVaultPerson())return;
+  const added=BookLibrary.additions(coupleIdeas.books||[],incoming),read=added.filter(b=>b.read).length;
+  pendingBooksImport={uid,books:incoming};booksImportError.textContent='';
+  booksImportSummary.textContent=`${incoming.length} boeken in het bestand. Er worden ${added.length} boeken toegevoegd: ${read} gelezen en ${added.length-read} nog te lezen. ${incoming.length-added.length} dubbele boeken worden overgeslagen.`;
+  booksImportDialog.showModal();
+ }catch(error){showSaveWarning(error instanceof SyntaxError?'Kies het voorbereide boekenbestand. Een Excelbestand moet eerst worden omgezet.':error.message);}
+};
+booksImportDialog.addEventListener('close',()=>{pendingBooksImport=null;});
+booksImportForm.onsubmit=async event=>{
+ event.preventDefault();if(booksWriteInProgress||!pendingBooksImport)return;
+ const pending=pendingBooksImport;if(pending.uid!==currentUser?.uid)return;
+ const button=booksImportForm.querySelector('button[type=submit]');button.disabled=true;booksImportError.textContent='';
+ try{
+  let count=0;
+  await writeBooks(books=>{const added=BookLibrary.additions(books,pending.books);count=added.length;return [...books,...added.map(b=>({...b,id:crypto.randomUUID()}))];});
+  booksImportDialog.close();bookReaderFilter.value='Christa';bookStatusFilter.value='';bookSearch.value='';renderBooks();showSaveWarning(`✓ ${count} boeken toegevoegd`);
+ }catch(error){booksImportError.textContent=error.message||'Importeren mislukt. Probeer opnieuw.';}
+ finally{button.disabled=false;}
+};
 
 bindNav();
 
@@ -3874,7 +3951,7 @@ if(!firebaseActive){
 if("serviceWorker" in navigator){
   window.addEventListener("load", async ()=>{
     try{
-      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.61");
+      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.62");
       await registration.update();
       let refreshing=false;
       navigator.serviceWorker.addEventListener("controllerchange",()=>{
