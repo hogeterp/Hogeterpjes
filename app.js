@@ -849,7 +849,16 @@ function renderAgendaMonth(rows){
   agendaMonthGrid.innerHTML=html;
   agendaColorLegend.innerHTML=[...owners].sort((a,b)=>a.localeCompare(b,'nl')).map(name=>`<span><i style="background:${agendaColor(name)}" aria-hidden="true"></i>${escapeHtml(name)}</span>`).join('')||'<span class="muted">Geen afspraken deze maand.</span>';
 }
-agendaMonthGrid.addEventListener('click',event=>{const day=event.target.closest('[data-agenda-day]');if(!day)return;agendaSelectedDay=day.dataset.agendaDay;agendaMonth=new Date(agendaSelectedDay.slice(0,7)+'-01T12:00:00');renderAgenda();});
+agendaMonthGrid.addEventListener('click',event=>{
+  const day=event.target.closest('[data-agenda-day]');if(!day)return;
+  agendaSelectedDay=day.dataset.agendaDay;
+  agendaMonth=new Date(agendaSelectedDay.slice(0,7)+'-01T12:00:00');
+  renderAgenda();
+  agendaSelectedDayTitle.focus({preventScroll:true});
+  const headerHeight=document.querySelector('.topbar')?.getBoundingClientRect().height||0;
+  const top=window.scrollY+agendaSelectedDayTitle.getBoundingClientRect().top-headerHeight-16;
+  window.scrollTo({top:Math.max(0,top),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+});
 agendaPrevMonth.onclick=()=>{agendaMonth.setMonth(agendaMonth.getMonth()-1);agendaSelectedDay=isoDate(agendaMonth);renderAgenda();};
 agendaNextMonth.onclick=()=>{agendaMonth.setMonth(agendaMonth.getMonth()+1);agendaSelectedDay=isoDate(agendaMonth);renderAgenda();};
 agendaTodayBtn.onclick=()=>{agendaMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1,12);agendaSelectedDay=isoDate(new Date());renderAgenda();};
@@ -3865,7 +3874,7 @@ if(!firebaseActive){
 if("serviceWorker" in navigator){
   window.addEventListener("load", async ()=>{
     try{
-      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.60");
+      const registration=await navigator.serviceWorker.register("service-worker.js?v=1.3.61");
       await registration.update();
       let refreshing=false;
       navigator.serviceWorker.addEventListener("controllerchange",()=>{

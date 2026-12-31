@@ -1,3 +1,6 @@
+## v1.3.61
+- Tikken op een kalenderdag brengt de dagafspraken direct in beeld, onder de vaste kop. Ook een lege dag toont direct dat er niets gepland is.
+
 ## v1.3.60
 - Maandkalender met kleurtjes en legenda per persoon, aantallen per dag en aanklikbare dagdetails; de afsprakenlijst blijft beschikbaar.
 - Bij afspraken kan ‘Van wie?’ worden gekozen, los van wie de afspraak mag zien.
